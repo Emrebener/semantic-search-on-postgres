@@ -1,33 +1,13 @@
-"""Download CQADupStack's Unix & Linux set and load it into Postgres."""
+"""Load the questions, the queries and their vectors into Postgres."""
 
 import argparse
-import hashlib
-import json
+import time
 
-from huggingface_hub import hf_hub_download
+import numpy as np
 
+import dataset
 import db
-from clean import letters, strip_banner
-
-# Pinned, so that everyone who runs this gets the same rows.
-DATASET = "mteb/cqadupstack-unix"
-REVISION = "3197b09145642430d9db451fcdc1e1987e54d74c"
-TUNE_QUERIES = 272  # The other 800 are the test set.
-
-
-def read_jsonl(name: str) -> list[dict]:
-    path = hf_hub_download(DATASET, name, repo_type="dataset", revision=REVISION)
-    with open(path, encoding="utf-8") as lines:
-        return [json.loads(line) for line in lines]
-
-
-def split_queries(queries: list[dict]) -> dict[str, str]:
-    """Assign each query to 'tune' or 'test' by hash, so the split never changes."""
-    shuffled = sorted(queries, key=lambda q: hashlib.md5(q["_id"].encode()).digest())
-    return {
-        q["_id"]: "tune" if position < TUNE_QUERIES else "test"
-        for position, q in enumerate(shuffled)
-    }
+from embed import MODELS, folder
 
 
 def main() -> None:
@@ -39,30 +19,38 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    corpus = read_jsonl("corpus.jsonl")
-    queries = read_jsonl("queries.jsonl")
-    matches = read_jsonl("qrels/test.jsonl")
-    splits = split_queries(queries)
-    if not args.keep_banners:
-        titles = {letters(doc["title"]) for doc in corpus} | {letters(q["text"]) for q in queries}
-        for doc in corpus:
-            doc["text"] = strip_banner(doc["text"], titles)
+    questions = dataset.questions(args.keep_banners)
+    queries = dataset.queries()
+    files = folder(args.keep_banners)
+
+    # Models you haven't embedded with yet are left empty.
+    models = [key for key in MODELS if (files / f"questions-{key}.npy").exists()]
+    columns = "".join(f", embedding_{key}" for key in models)
+    question_vectors = [np.load(files / f"questions-{key}.npy") for key in models]
+    query_vectors = [np.load(files / f"queries-{key}.npy") for key in models]
 
     with db.connect() as conn:
-        db.run_file(conn, "schema.sql")
-        with conn.cursor() as cur:
-            with cur.copy("COPY questions (id, title, body) FROM STDIN") as copy:
-                for doc in corpus:
-                    copy.write_row((doc["_id"], doc["title"], doc["text"]))
-            with cur.copy("COPY queries (id, text, split) FROM STDIN") as copy:
-                for query in queries:
-                    copy.write_row((query["_id"], query["text"], splits[query["_id"]]))
-            with cur.copy("COPY matches (query_id, question_id) FROM STDIN") as copy:
-                for match in matches:
-                    copy.write_row((match["query-id"], match["corpus-id"]))
-        db.run_file(conn, "keyword_indexes.sql")
+        conn.execute((db.SQL / "schema.sql").read_text())
 
-    print(f"{len(corpus):,} questions, {len(queries):,} queries, {len(matches):,} matches")
+    # A new connection, because a cursor only learns types that existed when it opened.
+    with db.connect() as conn, conn.cursor() as cur:
+        with cur.copy(f"COPY questions (id, title, body{columns}) FROM STDIN") as copy:
+            for row, *vectors in zip(questions, *question_vectors):
+                copy.write_row((*row, *vectors))
+        with cur.copy(f"COPY queries (id, text, split{columns}) FROM STDIN") as copy:
+            for row, *vectors in zip(queries, *query_vectors):
+                copy.write_row((*row, *vectors))
+        with cur.copy("COPY matches (query_id, question_id) FROM STDIN") as copy:
+            for row in dataset.matches():
+                copy.write_row(row)
+        print(f"{len(questions):,} questions, {len(queries):,} queries, vectors: {models or 'none'}")
+
+        for name, statement in db.statements("indexes.sql"):
+            start = time.perf_counter()
+            conn.execute(statement)
+            size = conn.execute("SELECT pg_size_pretty(pg_relation_size(%s))", (name,)).fetchone()
+            print(f"{name:24} {time.perf_counter() - start:6.1f} s  {size[0]:>8}")
+        conn.execute("VACUUM ANALYZE questions")
 
 
 if __name__ == "__main__":

@@ -12,18 +12,25 @@ CREATE TABLE questions (
     search tsvector GENERATED ALWAYS AS (
         setweight(to_tsvector('english', title), 'A') ||
         setweight(to_tsvector('english', body), 'B')
-    ) STORED
+    ) STORED,
+
+    -- What semantic search reads: title and body as one vector, from two models.
+    embedding_small vector(384),   -- bge-small-en-v1.5
+    embedding_large vector(1024)   -- Qwen3-Embedding-0.6B
 );
 
--- The benchmark's test queries. 'tune' queries are for choosing settings,
--- 'test' queries are for reporting results. No query is used for both.
+-- 'tune' and 'test' are the benchmark's own queries: 'tune' for choosing settings,
+-- 'test' for reporting results. No query is used for both.
+-- 'flag' and 'error' are exact lookups made from the questions (see lookups.py).
 CREATE TABLE queries (
     id    integer PRIMARY KEY,
     text  text NOT NULL,
-    split text NOT NULL CHECK (split IN ('tune', 'test'))
+    split text NOT NULL CHECK (split IN ('tune', 'test', 'flag', 'error')),
+    embedding_small vector(384),
+    embedding_large vector(1024)
 );
 
--- Which questions Stack Exchange users marked as duplicates of which query.
+-- The correct answers. For the benchmark's queries, users marked these as duplicates.
 CREATE TABLE matches (
     query_id    integer REFERENCES queries,
     question_id integer REFERENCES questions,
