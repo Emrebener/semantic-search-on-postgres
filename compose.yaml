@@ -1,0 +1,32 @@
+name: semantic-search-on-postgres
+
+services:
+  db:
+    build: .
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_textsearch
+      - -c
+      - shared_buffers=512MB
+      - -c
+      - maintenance_work_mem=512MB
+      # A laptop with an NVMe disk, not a spinning one.
+      - -c
+      - random_page_cost=1.1
+    environment:
+      POSTGRES_DB: search
+      POSTGRES_PASSWORD: postgres
+    ports:
+      # Local only. The password above is not a secret.
+      - "127.0.0.1:5433:5432"
+    shm_size: 1gb
+    volumes:
+      - db:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d search"]
+      interval: 2s
+      retries: 30
+
+volumes:
+  db:

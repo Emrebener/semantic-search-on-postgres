@@ -1,0 +1,19 @@
+[project]
+name = "semantic-search-on-postgres"
+version = "0.1.0"
+description = "Keyword, vector and hybrid search on Postgres, measured on 47,382 real questions"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "huggingface-hub",
+    "numpy>=2.5.5",
+    "pgvector>=0.5.1",
+    "psycopg[binary]",
+    "sentence-transformers>=6.3.0",
+]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
