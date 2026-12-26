@@ -3,8 +3,8 @@
 Keyword search, vector search and both together, all in one Postgres database, measured on
 47,382 real Unix & Linux Stack Exchange questions with 1,072 test queries.
 
-This is the code behind the blog post *Semantic Search on Postgres: Does Hybrid Beat Vectors
-Alone?* on [emrebener.com](https://emrebener.com).
+This is the code behind the blog post [Semantic Search on Postgres: Does Hybrid Beat Vectors
+Alone?](https://emrebener.com/blogs/data-and-ai/ai-and-ml/semantic-search-on-postgres-does-hybrid-beat-vectors-alone).
 
 ## Results
 
